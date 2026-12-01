@@ -4,8 +4,8 @@ import { builtinModules } from "node:module";
 import { readFile } from "node:fs/promises";
 
 const production = process.argv[2] === "production";
-const notices = await Promise.all(["cytoscape", "yaml"].map(async (name) => {
-  const license = await readFile(new URL(`./node_modules/${name}/LICENSE`, import.meta.url), "utf8");
+const notices = await Promise.all(Object.entries({ cytoscape: "LICENSE", "jsonc-parser": "LICENSE.md", yaml: "LICENSE" }).map(async ([name, filename]) => {
+  const license = await readFile(new URL(`./node_modules/${name}/${filename}`, import.meta.url), "utf8");
   return `${name}\n${license.trim().replaceAll("*/", "* /")}`;
 }));
 const context = await esbuild.context({

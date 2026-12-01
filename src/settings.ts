@@ -1,6 +1,7 @@
 import { App, Modal, Notice, PluginSettingTab, Setting } from "obsidian";
 import type { EnvironmentRule, PluginSettings, ProjectConfig, SubprojectConfig } from "./model/types";
 import { deterministicId, slug } from "./model/ids";
+import { CONFIG_FILE_PATTERNS } from "./discovery/file-discovery";
 
 export const DEFAULT_SETTINGS: PluginSettings = {
   projects: [],
@@ -22,7 +23,7 @@ export function createDefaultProject(index: number): ProjectConfig {
       { name: "PRODUCTION", folderPrefixes: ["prod", "production"] }
     ],
     kafkaClusterAliases: {},
-    filePatterns: ["**/*.{json,yaml,yml,properties,conf,cfg,md}"],
+    filePatterns: [...CONFIG_FILE_PATTERNS],
     validation: {},
     automaticRefresh: true,
     refreshDebounceMs: 750

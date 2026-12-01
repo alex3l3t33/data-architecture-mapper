@@ -1,5 +1,5 @@
 /* Workspace */
-.dam-dashboard, .dam-export-modal, .dam-mermaid-modal {
+.dam-dashboard, .dam-export-modal, .dam-mermaid-modal, .dam-folder-review {
   --dam-radius: 12px;
   --dam-border: var(--background-modifier-border);
   --dam-panel: var(--background-secondary);
@@ -14,10 +14,10 @@
   font-size: 13px;
 }
 .dam-dashboard { height: 100%; padding: 0; overflow: auto; container: dam-workspace / inline-size; }
-.dam-dashboard *, .dam-export-modal *, .dam-mermaid-modal * { box-sizing: border-box; }
+.dam-dashboard *, .dam-export-modal *, .dam-mermaid-modal *, .dam-folder-review * { box-sizing: border-box; }
 .dam-dashboard :is(a, button, select, input):focus-visible,
 .dam-dashboard summary:focus-visible,
-:is(.dam-export-modal, .dam-mermaid-modal) :is(button, select, input, summary):focus-visible {
+:is(.dam-export-modal, .dam-mermaid-modal, .dam-folder-review) :is(button, select, input, summary):focus-visible {
   outline: 2px solid var(--dam-accent); outline-offset: 2px;
 }
 .dam-header {
@@ -42,17 +42,17 @@
 .dam-actions, .dam-filters, .dam-graph-toolbar, .dam-graph-actions {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
 }
-.dam-dashboard button.dam-action {
+:is(.dam-dashboard, .dam-folder-review) button.dam-action {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 6px 10px;
   border: 1px solid var(--dam-border); border-radius: 8px; background: var(--dam-panel);
   color: var(--text-normal); box-shadow: none; font-size: 12px; font-weight: 570; white-space: nowrap;
 }
-.dam-dashboard button.dam-action:enabled:hover { background: var(--background-modifier-hover); }
-.dam-dashboard button.dam-primary, .dam-mermaid-modal button.mod-cta, .dam-export-modal button.mod-cta {
+:is(.dam-dashboard, .dam-folder-review) button.dam-action:enabled:hover { background: var(--background-modifier-hover); }
+:is(.dam-dashboard, .dam-folder-review) button.dam-primary, .dam-mermaid-modal button.mod-cta, .dam-export-modal button.mod-cta {
   background: var(--dam-accent); color: var(--text-on-accent, #fff);
   border: 1px solid transparent; box-shadow: none;
 }
-.dam-dashboard button.dam-primary:enabled:hover, .dam-mermaid-modal button.mod-cta:enabled:hover,
+:is(.dam-dashboard, .dam-folder-review) button.dam-primary:enabled:hover, .dam-mermaid-modal button.mod-cta:enabled:hover,
 .dam-export-modal button.mod-cta:enabled:hover {
   background: color-mix(in srgb, var(--dam-accent) 86%, var(--text-normal));
 }
@@ -368,3 +368,46 @@
   .dam-env-row .dam-env-count { display: none; }
   .dam-dashboard button.dam-env-row { grid-template-columns: auto minmax(0, 1fr) auto; }
 }
+
+.dam-wide-modal.dam-folder-analysis { width: min(1120px, calc(100vw - 30px)); }
+.dam-folder-review .dam-filters { padding: 0; border: 0; }
+.dam-folder-review .dam-folder-controls { margin-block: 12px; }
+.dam-folder-controls label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dam-folder-controls select { max-width: 100%; }
+.dam-folder-review .dam-folder-path { margin-block: 6px; }
+.dam-folder-review .dam-table-wrapper { max-height: min(50vh, 480px); }
+.dam-folder-review .dam-table td { min-width: 68px; overflow-wrap: anywhere; }
+.dam-folder-review .dam-table-link { white-space: normal; overflow-wrap: anywhere; }
+.dam-folder-review .dam-folder-detail { margin-top: 12px; padding: 12px; }
+.dam-folder-review .dam-folder-detail h3 { margin-top: 0; }
+
+.dam-wide-modal.dam-json-inspector { width: min(940px, calc(100vw - 30px)); }
+.dam-json-inspector .dam-json-input { width: 100%; min-height: 120px; resize: vertical; font-family: var(--font-monospace); }
+.dam-json-inspector .dam-json-page { margin-block: 8px; }
+.dam-json-inspector .dam-table code { overflow-wrap: anywhere; }
+.dam-json-inspector .dam-table-wrapper { max-height: min(45vh, 430px); }
+
+.dam-wide-modal.dam-json-comparison { width: min(1120px, calc(100vw - 30px)); }
+.dam-json-sources { display: grid; gap: 5px; margin-block: 12px; }
+.dam-json-source { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 8px; align-items: center; }
+.dam-json-source span, .dam-json-comparison .dam-table td { overflow-wrap: anywhere; }
+.dam-json-source button[aria-pressed="true"] { color: var(--dam-accent-text); }
+.dam-json-target, .dam-json-comparison .dam-table-wrapper { margin-block: 10px; }
+.dam-json-comparison .dam-table-wrapper { max-height: min(42vh, 500px); }
+.dam-json-environment-action { margin-bottom: 10px; }
+.dam-diff-added { color: var(--text-success); font-weight: 650; }
+.dam-diff-removed { color: var(--text-error); font-weight: 650; }
+
+.dam-json-target { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dam-json-target[hidden] { display: none; }
+.dam-json-direction { font-weight: 600; overflow-wrap: anywhere; }
+.dam-json-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 8px; }
+.dam-json-pair-side { display: grid; gap: 5px; padding: 10px; align-content: start; border: 1px solid var(--dam-border); border-radius: 8px; }
+.dam-json-pair-side span { color: var(--text-muted); }
+.dam-json-pair-side .dam-json-file-link {
+  display: block; width: fit-content; height: auto; padding: 0; white-space: normal; text-align: left;
+  overflow-wrap: anywhere; color: var(--text-accent); background: transparent; box-shadow: none;
+}
+.dam-json-file-pairs .dam-table-wrapper { max-height: 23vh; }
+.dam-json-file-pairs .dam-table td, .dam-json-file-pairs .dam-table-link { white-space: pre-line; }
+.dam-json-outcome { font-weight: 600; }

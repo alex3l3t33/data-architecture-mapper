@@ -2,10 +2,14 @@ import { TFile, TFolder, type Vault } from "obsidian";
 import type { DiscoveredFile, ProjectConfig } from "../model/types";
 import { isInside, matchesAnyGlob } from "./glob";
 
+export const CONFIG_FILE_PATTERNS = ["**/*.{json,yaml,yml,properties,conf,cfg,md}"];
+
+type DiscoveryScope = Pick<ProjectConfig, "rootFolder" | "documentationFolder" | "includedFolders" | "excludedFolders" | "filePatterns">;
+
 export class FileDiscovery {
   constructor(private readonly vault: Vault) {}
 
-  discover(project: ProjectConfig): DiscoveredFile[] {
+  discover(project: DiscoveryScope): DiscoveredFile[] {
     const rootPath = rootFolder(project);
     const root = rootPath ? this.vault.getFolderByPath(rootPath) : this.vault.getRoot();
     if (!root) return [];
@@ -30,7 +34,7 @@ export class FileDiscovery {
     return files.sort((a, b) => a.path.localeCompare(b.path));
   }
 
-  isIncluded(file: Pick<TFile, "path">, project: ProjectConfig): boolean {
+  isIncluded(file: Pick<TFile, "path">, project: DiscoveryScope): boolean {
     const root = rootFolder(project);
     if (!isInside(file.path, root)) return false;
     const relative = relativePath(file.path, root);
@@ -39,15 +43,15 @@ export class FileDiscovery {
     return matchesAnyGlob(relative, project.filePatterns);
   }
 
-  private isExcluded(path: string, relative: string, project: ProjectConfig): boolean {
+  private isExcluded(path: string, relative: string, project: DiscoveryScope): boolean {
     const configDir = this.vault.configDir;
     return (Boolean(configDir) && isInside(path, configDir))
-      || isInside(path, project.documentationFolder)
+      || (Boolean(project.documentationFolder) && isInside(path, project.documentationFolder))
       || project.excludedFolders.some((folder) => isInside(relative, folder));
   }
 }
 
-function rootFolder(project: ProjectConfig): string {
+function rootFolder(project: DiscoveryScope): string {
   return project.rootFolder.replace(/^\/+|\/+$/g, "");
 }
 

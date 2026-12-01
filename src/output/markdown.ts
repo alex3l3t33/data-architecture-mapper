@@ -185,7 +185,7 @@ function findingsDocument(findings: ValidationFinding[]): string {
     : "No findings.", ""].join("\n");
 }
 
-function table(headers: string[], rows: string[][]): string {
+export function table(headers: string[], rows: string[][]): string {
   return [
     `| ${headers.map(cell).join(" | ")} |`,
     `| ${headers.map(() => "---").join(" | ")} |`,
@@ -197,7 +197,7 @@ function cell(value: string): string {
   return value.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
 }
 
-function sourceLink(path: string): string {
+export function sourceLink(path: string): string {
   return `[[${path.replace(/\.md$/i, "")}|${path.split("/").pop()}]]`;
 }
 
@@ -205,6 +205,6 @@ function count(graph: ArchitectureGraph, type: string): number {
   return graph.components.filter((component) => component.type === type).length;
 }
 
-function escapeMarkdown(value: string): string {
+export function escapeMarkdown(value: string): string {
   return value.replace(/[\\`*_{}[\]<>#]/g, "\\$&");
 }

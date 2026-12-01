@@ -1,5 +1,6 @@
 import type { ArchitectureComponent, ArchitectureGraph, ArchitectureRelationship, ComponentType } from "../model/types";
 import { deterministicId, slug } from "../model/ids";
+import { topicFlowEdges } from "../graph/topic-flow";
 import { DATABASE_TYPES, databaseWorkloads } from "../graph/database-workloads";
 
 export interface MermaidOptions {
@@ -17,6 +18,14 @@ export interface EnvironmentMermaidDiagram {
   mermaid: string;
 }
 
+export interface ScopedMermaidDiagram {
+  environment: string;
+  count: number;
+  mermaid: string;
+}
+
+type Direction = "LR" | "TB";
+
 const DEFAULT_ENVIRONMENT_ORDER = ["DEV", "STAGING", "PRODUCTION"];
 
 export class MermaidGenerator {
@@ -26,10 +35,28 @@ export class MermaidGenerator {
     direction: "LR" | "TB" = "LR",
     environmentOrder: readonly string[] = []
   ): EnvironmentMermaidDiagram[] {
-    const connectors = graph.components.filter((component) =>
-      component.type === "kafka-connector" && connectorIds.has(component.id)
-    );
-    const connectorsByEnvironment = groupBy(connectors, (connector) => connector.environment);
+    return this.generateScopedDiagrams(graph, connectorIds, "kafka-connector", direction, environmentOrder)
+      .map(({ count, ...diagram }) => ({ ...diagram, connectorCount: count }));
+  }
+
+  generateTopicDiagrams(
+    graph: ArchitectureGraph,
+    topicIds: ReadonlySet<string>,
+    direction: Direction = "LR",
+    environmentOrder: readonly string[] = []
+  ): ScopedMermaidDiagram[] {
+    return this.generateScopedDiagrams(graph, topicIds, "kafka-topic", direction, environmentOrder);
+  }
+
+  private generateScopedDiagrams(
+    graph: ArchitectureGraph,
+    ids: ReadonlySet<string>,
+    type: "kafka-connector" | "kafka-topic",
+    direction: Direction,
+    environmentOrder: readonly string[]
+  ): ScopedMermaidDiagram[] {
+    const selected = groupBy(graph.components.filter((component) => component.type === type && ids.has(component.id)),
+      (component) => component.environment);
     const componentsByEnvironment = groupBy(graph.components, (component) => component.environment);
     const relationshipsByEnvironment = groupBy(graph.relationships, (relationship) => relationship.environment);
     const rank = (environment: string): number => {
@@ -38,17 +65,27 @@ export class MermaidGenerator {
       const fallback = DEFAULT_ENVIRONMENT_ORDER.indexOf(environment.toUpperCase());
       return environmentOrder.length + (fallback === -1 ? DEFAULT_ENVIRONMENT_ORDER.length : fallback);
     };
-    return [...connectorsByEnvironment.entries()]
+    return [...selected.entries()]
       .sort(([left], [right]) => rank(left) - rank(right) || left.localeCompare(right))
-      .map(([environment, environmentConnectors]) => ({
-        environment,
-        connectorCount: environmentConnectors.length,
-        mermaid: this.generateConnectors({
+      .map(([environment, components]) => {
+        const scope = {
           ...graph,
           components: componentsByEnvironment.get(environment) ?? [],
           relationships: relationshipsByEnvironment.get(environment) ?? []
-        }, new Set(environmentConnectors.map((connector) => connector.id)), direction)
-      }));
+        };
+        const selection = new Set(components.map((component) => component.id));
+        const mermaid = type === "kafka-connector" ? this.generateConnectors(scope, selection, direction) : this.generateTopics(scope, selection, direction);
+        return { environment, count: components.length, mermaid };
+      });
+  }
+
+  private generateTopics(graph: ArchitectureGraph, topics: ReadonlySet<string>, direction: Direction): string {
+    const relationships = topicFlowEdges(graph, topics);
+    const componentIds = new Set([...topics, ...relationships.flatMap((edge) => [edge.from, edge.to])]);
+    const clusters = new Set(graph.components.flatMap((component) =>
+      componentIds.has(component.id) && component.kafkaClusterId ? [component.kafkaClusterId] : []
+    ));
+    return this.generate({ ...graph, relationships }, { componentIds, direction, groupByScope: clusters.size > 1 });
   }
 
   generateConnectors(graph: ArchitectureGraph, connectorIds: ReadonlySet<string>, direction: "LR" | "TB" = "LR"): string {
@@ -94,7 +131,7 @@ export class MermaidGenerator {
         lines.push(`  subgraph env_${slug(environment)}["${escapeLabel(environment)}"]`);
         const byCluster = groupBy(environmentComponents, (component) => component.kafkaClusterId ?? "other");
         for (const [cluster, clusterComponents] of [...byCluster.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-          lines.push(`    subgraph cluster_${deterministicId("g", `${environment}|${cluster}`).replace(/-/g, "_")}["${escapeLabel(clusterLabel(cluster, components))}"]`);
+          lines.push(`    subgraph cluster_${deterministicId("g", `${environment}|${cluster}`).replace(/-/g, "_")}["${escapeLabel(clusterLabel(cluster, graph.components))}"]`);
           for (const component of clusterComponents.sort((a, b) => a.id.localeCompare(b.id))) {
             lines.push(`      ${nodeId(component.id)}${nodeShape(component)}`);
           }

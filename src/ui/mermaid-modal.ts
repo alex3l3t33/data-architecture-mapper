@@ -1,5 +1,5 @@
 import { Component, MarkdownRenderer, Modal, Notice, setIcon, type App } from "obsidian";
-import type { EnvironmentMermaidDiagram } from "../output/mermaid";
+import type { ScopedMermaidDiagram } from "../output/mermaid";
 
 type Direction = "LR" | "TB";
 
@@ -9,8 +9,9 @@ export class MermaidModal extends Modal {
   constructor(
     app: App,
     private readonly title: string,
-    private readonly generate: (direction: Direction) => EnvironmentMermaidDiagram[],
-    private readonly initialEnvironment?: string
+    private readonly generate: (direction: Direction) => ScopedMermaidDiagram[],
+    private readonly initialEnvironment?: string,
+    private readonly subject: "Connector" | "Topic" = "Connector"
   ) {
     super(app);
   }
@@ -22,13 +23,13 @@ export class MermaidModal extends Modal {
     const header = this.contentEl.createDiv({ cls: "dam-modal-heading" });
     setIcon(header.createSpan({ cls: "dam-modal-icon" }), "workflow");
     const text = header.createDiv();
-    text.createEl("h2", { text: "Connector Mermaid" });
+    text.createEl("h2", { text: `${this.subject} Mermaid` });
     text.createEl("p", { text: this.title });
 
     const horizontal = this.generate("LR");
     const first = horizontal.find(({ environment }) => environment === this.initialEnvironment) ?? horizontal[0];
     if (!first) {
-      this.contentEl.createEl("p", { text: "No connectors were found for this scope." });
+      this.contentEl.createEl("p", { text: `No ${this.subject.toLowerCase()}s were found for this scope.` });
       return;
     }
     let environment = first.environment;
@@ -55,7 +56,7 @@ export class MermaidModal extends Modal {
     const source = this.contentEl.createEl("details", { cls: "dam-disclosure" });
     source.createEl("summary", { text: "Mermaid source" });
     const code = source.createEl("pre").createEl("code");
-    let vertical: EnvironmentMermaidDiagram[] | undefined;
+    let vertical: ScopedMermaidDiagram[] | undefined;
     let mermaid = "";
 
     const refresh = async (): Promise<void> => {
@@ -63,7 +64,7 @@ export class MermaidModal extends Modal {
       const active = diagrams.find((diagram) => diagram.environment === environment);
       if (!active) return;
       for (const [name, button] of environmentButtons) button.setAttr("aria-pressed", String(name === active.environment));
-      summary.setText(`${active.environment} · ${active.connectorCount} ${active.connectorCount === 1 ? "connector" : "connectors"}`);
+      summary.setText(`${active.environment} · ${active.count} ${this.subject.toLowerCase()}${active.count === 1 ? "" : "s"}`);
       preview.setAttr("aria-label", `${active.environment} Mermaid diagram`);
       copy.setText("Copy Mermaid");
       mermaid = active.mermaid;

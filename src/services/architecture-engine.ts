@@ -7,8 +7,9 @@ import type {
   ProjectConfig,
   ValidationFinding
 } from "../model/types";
-import { FileDiscovery } from "../discovery/file-discovery";
-import { subprojectForPath } from "../discovery/subprojects";
+import { CONFIG_FILE_PATTERNS, FileDiscovery } from "../discovery/file-discovery";
+import { isInside } from "../discovery/glob";
+import { environmentForPath, environmentFromAncestors } from "../discovery/environments";
 import { ParserRegistry } from "../parsing/registry";
 import { GraphBuilder } from "../graph/builder";
 import { ValidationEngine } from "../validation/engine";
@@ -28,6 +29,11 @@ export interface ProjectAnalysis {
   scannedFiles: number;
   parsedArtifacts: number;
   durationMs: number;
+}
+
+export interface FolderAnalysis {
+  inventory: ArchitectureGraph;
+  context: ArchitectureGraph;
 }
 
 export interface DocumentationWriteResult {
@@ -77,6 +83,61 @@ export class ArchitectureEngine {
     }
     this.cache.set(project.id, projectCache);
     return this.buildAnalysis(project, projectCache, files.length, started);
+  }
+
+  async scanFolder(project: ProjectConfig, folder: string, contextFolder = folder): Promise<FolderAnalysis> {
+    const withinProject = isInside(folder, project.rootFolder);
+    const files = this.discovery.discover({
+      ...project,
+      rootFolder: contextFolder,
+      includedFolders: [],
+      excludedFolders: [
+        "node_modules", ".git",
+        ...project.excludedFolders.map((path) => normalizePath([project.rootFolder, path].filter(Boolean).join("/")))
+          .filter((path) => isInside(path, contextFolder))
+          .map((path) => contextFolder ? path.slice(contextFolder.length + 1) : path)
+      ].filter(Boolean),
+      filePatterns: [...new Set([...CONFIG_FILE_PATTERNS, ...project.filePatterns])]
+    });
+    const parsed = new Map<string, CachedFile>();
+    for (const file of files) {
+      const environment = (withinProject ? environmentForPath(project, file.path) : undefined)
+        ?? (withinProject && project.rootFolder ? undefined : environmentFromAncestors(project, file.path));
+      await this.parseFile(file, parsed, environment);
+    }
+    const build = (entries: CachedFile[]): ArchitectureGraph => this.builder.build(project,
+      entries.flatMap((entry) => entry.artifacts), entries.flatMap((entry) => entry.diagnostics)
+    );
+    const context = build([...parsed.values()]);
+    const inventory = contextFolder === folder ? context : build([...parsed]
+      .filter(([path]) => isInside(path, folder)).map(([, entry]) => entry));
+    return { inventory, context };
+  }
+
+  saveFolderReport(project: ProjectConfig, filename: string, content: string): Promise<TFile> {
+    return this.saveReport(project.documentationFolder, "Folder analyses", filename, content);
+  }
+
+  saveJsonReport(project: ProjectConfig | undefined, filename: string, content: string): Promise<TFile> {
+    return this.saveReport(project?.documentationFolder, "JSON reports", filename, content);
+  }
+
+  saveJsonComparison(project: ProjectConfig | undefined, filename: string, content: string): Promise<TFile> {
+    return this.saveReport(project?.documentationFolder, "JSON comparisons", filename, content);
+  }
+
+  private async saveReport(documentationFolder: string | undefined, section: string, filename: string, content: string): Promise<TFile> {
+    const folder = normalizePath([documentationFolder, section].filter(Boolean).join("/"));
+    await this.ensureFolder(folder);
+    for (let index = 1; ; index++) {
+      const path = normalizePath(`${folder}/${filename}${index === 1 ? "" : ` ${index}`}.md`);
+      if (await this.vault.adapter.exists(path)) continue;
+      try {
+        return await this.vault.create(path, content);
+      } catch (error) {
+        if (!await this.vault.adapter.exists(path)) throw error;
+      }
+    }
   }
 
   refreshPath(project: ProjectConfig, path: string): Promise<ProjectAnalysis> {
@@ -188,32 +249,12 @@ export class ArchitectureEngine {
     let current = "";
     for (const segment of segments) {
       current = current ? `${current}/${segment}` : segment;
-      if (!this.vault.getAbstractFileByPath(current)) await this.vault.createFolder(current);
-    }
-  }
-}
-
-function environmentForPath(project: ProjectConfig, path: string): string | undefined {
-  const match = (root: string): string | undefined => {
-    let environment: string | undefined;
-    let longestMatch = -1;
-    for (const rule of project.environments) {
-      for (const prefix of rule.folderPrefixes) {
-        const folder = normalizePath([root, prefix].filter(Boolean).join("/"));
-        if (folder.length <= longestMatch || !isPathInside(path, folder)) continue;
-        environment = rule.name;
-        longestMatch = folder.length;
+      if (this.vault.getFolderByPath(current)) continue;
+      try {
+        await this.vault.createFolder(current);
+      } catch (error) {
+        if (!this.vault.getFolderByPath(current)) throw error;
       }
     }
-    return environment;
-  };
-  const parentEnvironment = match(project.rootFolder);
-  if (parentEnvironment !== undefined) return parentEnvironment;
-  const subproject = subprojectForPath(project, path);
-  return subproject ? match([project.rootFolder, subproject.folder].filter(Boolean).join("/")) : undefined;
-}
-
-function isPathInside(path: string, folder: string): boolean {
-  const normalized = folder.replace(/\/$/, "");
-  return path === normalized || path.startsWith(`${normalized}/`);
+  }
 }

@@ -1,8 +1,15 @@
-import { Notice, Plugin, TFile, type TAbstractFile } from "obsidian";
+import { Notice, Plugin, TFile, TFolder, type TAbstractFile } from "obsidian";
 import type { ArchitectureSnapshot, PluginSettings, ProjectConfig } from "./model/types";
 import { ArchitectureEngine, type ProjectAnalysis } from "./services/architecture-engine";
 import { createDefaultProject, DataArchitectureSettingTab, DEFAULT_SETTINGS } from "./settings";
 import { DATA_ARCHITECTURE_VIEW, DataArchitectureDashboardView } from "./ui/dashboard-view";
+import { JsonComparisonModal } from "./ui/json-comparison-modal";
+import { JsonComparisonService } from "./services/json-comparison";
+import type { JsonComparisonMode } from "./services/json-diff";
+import { JsonInspectorModal, isJsonFile } from "./ui/json-inspector-modal";
+import { FolderAnalysisModal, VaultFolderPicker } from "./ui/folder-analysis-modal";
+import type { FolderTechnology } from "./services/folder-comparison";
+import { isInside } from "./discovery/glob";
 import { SnapshotService } from "./history/snapshots";
 import { recordInfrastructureChanges } from "./history/infrastructure-changes";
 
@@ -26,8 +33,32 @@ export default class DataArchitectureMapperPlugin extends Plugin {
     this.addCommand({ id: "open-dashboard", name: "Open architecture dashboard", callback: () => void this.openDashboard() });
     this.addCommand({ id: "refresh-active-project", name: "Refresh active project", callback: () => void this.refreshWithNotice(true) });
     this.addCommand({ id: "generate-documentation", name: "Generate active project documentation", callback: () => void this.generateDocumentation() });
+    this.addCommand({ id: "analyze-folder", name: "Analyze a folder", callback: () => this.chooseAnalysisFolder() });
+    this.addCommand({ id: "inspect-json", name: "Inspect JSON", callback: () => this.openJsonInspector() });
+    this.addCommand({ id: "compare-json", name: "Compare JSON", callback: () => this.openJsonComparison() });
     this.addCommand({ id: "capture-snapshot", name: "Capture active architecture snapshot", callback: () => void this.captureSnapshot() });
 
+    this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
+      if (isInside(file.path, this.app.vault.configDir)) return;
+      if (isJsonFile(file)) {
+        menu.addItem((item) => item.setTitle("Inspect JSON with Data Architecture Mapper")
+          .setIcon("braces").onClick(() => this.openJsonInspector(file)));
+        menu.addItem((item) => item.setTitle("Compare JSON with Data Architecture Mapper…")
+          .setIcon("diff").onClick(() => this.openJsonComparison("files", [file.path])));
+      } else if (file instanceof TFolder) {
+        menu.addItem((item) => item.setTitle("Analyze folder with Data Architecture Mapper")
+          .setIcon("network").onClick(() => this.openFolderAnalysis(file)));
+        menu.addItem((item) => item.setTitle("Compare JSON folders with Data Architecture Mapper…")
+          .setIcon("diff").onClick(() => this.openJsonComparison("folders", [file.path])));
+      }
+    }));
+    this.registerEvent(this.app.workspace.on("files-menu", (menu, files) => {
+      if (files.length < 2 || files.some((file) => isInside(file.path, this.app.vault.configDir))) return;
+      const mode = files.every(isJsonFile) ? "files" : files.every((file) => file instanceof TFolder) ? "folders" : undefined;
+      if (!mode) return;
+      menu.addItem((item) => item.setTitle("Compare selected JSON sources…")
+        .setIcon("diff").onClick(() => this.openJsonComparison(mode, files.map(({ path }) => path))));
+    }));
     this.registerEvent(this.app.vault.on("create", (file) => this.handleVaultChange(file)));
     this.registerEvent(this.app.vault.on("modify", (file) => this.handleVaultChange(file)));
     this.registerEvent(this.app.vault.on("delete", (file) => this.handleVaultChange(file)));
@@ -81,6 +112,35 @@ export default class DataArchitectureMapperPlugin extends Plugin {
     await this.saveSettings();
     this.rerenderDashboard();
     new Notice("Architecture snapshot captured locally.");
+  }
+
+  chooseAnalysisFolder(technology?: FolderTechnology): void {
+    new VaultFolderPicker(this.app, (folder) => this.openFolderAnalysis(folder, technology)).open();
+  }
+
+  private openFolderAnalysis(folder: TFolder, technology?: FolderTechnology): void {
+    const project = this.activeProject();
+    if (!project) {
+      new Notice("Add a Data Architecture Mapper project in settings first.");
+      return;
+    }
+    new FolderAnalysisModal(this.app, folder, project, this.engine, (path) => this.openSource(path), technology).open();
+  }
+
+  private openJsonInspector(file?: TFile): void {
+    const project = this.activeProject();
+    new JsonInspectorModal(this.app, (name, report) => this.engine.saveJsonReport(project, name, report),
+      (source) => this.openJsonComparison("files", source ? [source.path] : undefined), file).open();
+  }
+
+  openJsonComparison(mode: JsonComparisonMode = "files", seed?: string[]): void {
+    const project = this.activeProject();
+    new JsonComparisonModal(this.app, new JsonComparisonService(this.app.vault), project,
+      (name, report) => this.engine.saveJsonComparison(project, name, report), (path) => {
+        const file = this.app.vault.getAbstractFileByPath(path);
+        if (isJsonFile(file)) this.openJsonInspector(file);
+        else new Notice(`JSON file no longer exists: ${path}`);
+      }, mode, seed).open();
   }
 
   async openSource(path: string): Promise<void> {

@@ -74,6 +74,14 @@ The project defaults map `dev/`, `staging/`, and `prod/` to **DEV**, **STAGING**
 
 An environment folder can sit under the project root or a subproject. The demo keeps shared connector and topic definitions under paths such as `staging/connectors/` and application configs under paths such as `apps/order-intake/staging/`. Use **Environment** to filter the graph and inventories, or **Environment Comparison** to view configuration differences side by side.
 
+## Compare connectors or topics in a folder
+
+Right-click a vault folder and choose **Analyze folder with Data Architecture Mapper**. You can also use **Analyze folder…** in the Connectors or Topics view or run **Data Architecture Mapper: Analyze a folder** from the command palette. The dashboard suggests a technology from the definitions it finds. Use **Technology** to switch between **MongoDB sink connectors**, **Kafka topics**, and **All Kafka Connect connectors**.
+
+The comparison table lists MongoDB sink inputs, configured namespaces, task and batch limits, and error routing. The Kafka topic table lists partitions, replication, cleanup and retention, in-sync replicas, and the producers and consumers found in the scan. Select a row to inspect its configuration and source files.
+
+The selected folder supplies the comparison rows. **Relationship context** can include the containing project or parent folder to find dependencies defined alongside it. **View Mermaid** shows the relationships by environment, and **Save as note** writes the filtered table and Mermaid diagrams under **Folder analyses** in the project's documentation folder. A new copy is created each time. Folder analysis keeps the project root and scope intact. Regex subscriptions appear as patterns in connector diagrams and are left unresolved.
+
 ## Diagram all connectors in a folder
 
 Open **Connectors** and choose **Scan folder…** to set the active project's vault folder and scan recursively. Select a connector to inspect its source files and dependencies. **Folder Mermaid** shows one diagram per environment in the folder. Select an environment to see its connectors, linked Kafka topics, direct endpoints, and dead-letter queues. Each diagram includes every MongoDB instance linked to the selected connectors and the applications linked to those instances in the same environment. Dotted lines distinguish instance associations from data flow. Use **Full size** to read the labels at their original size in a scrollable panel. The inspector can render a diagram for a single connector. **Generate docs** saves a separate Mermaid note for each environment, linked from `Connector Architecture.md` in the project's documentation folder.
@@ -101,6 +109,22 @@ Use Kafka Connect REST JSON for a connector. Put its name at the top level and i
 Kafka topic definitions can use JSON, YAML, Java properties, or Strimzi `KafkaTopic` manifests. For plain JSON or YAML, use `type: kafka-topic`, `name`, `partitions`, and `replication.factor`. You can add broker config keys such as `cleanup.policy` and `retention.ms`. JSON accepts one object, an array, or an object with a `topics` array. See `examples/connector-pipeline/dev/topics/review-topics.json` and `examples/connector-pipeline/dev/topics/orders.yaml` for working files.
 
 Set the same topic name, environment, and Kafka cluster on the connector reference and topic definition so the graph links them. The example uses `kafka.cluster` on connectors and `cluster` on topic definitions.
+
+## Inspect JSON
+
+Run **Data Architecture Mapper: Inspect JSON** to paste JSON or choose a vault file. Visible JSON files also have an **Inspect JSON with Data Architecture Mapper** right-click action.
+
+The inspector validates JSON syntax and reports errors by line and column. The report describes the root shape, lists recognized data architecture formats, and flags duplicate keys. Every field and array item has a JSONPath, such as `$[0].topics[1]`, and a JSON Pointer, such as `/0/topics/1`. Array rows include their length and item types, including for nested and empty arrays.
+
+The **Value type** filter starts with **All value types** and can show only objects, arrays, or a specific scalar type. Scalar values are shown with sensitive values masked. Use **Copy all paths** for a JSON array of paths in the selected notation, or **Save report** for a Markdown report in the project's **JSON reports** folder.
+
+## Compare JSON files, folders, or environments
+
+Run **Data Architecture Mapper: Compare JSON**. You can also right-click a file or folder to start with that source, or select multiple JSON files or folders in the file explorer and choose **Compare selected JSON sources…**. In the **Environment Comparison** dashboard, **Compare JSON…** opens the same tool with the project's environments preselected.
+
+Choose one origin and add one or more targets. Folder comparisons scan recursively and pair files by relative path. Environment comparisons pair files below the configured environment folders and retain subproject paths. Object key order is ignored and array items are compared at the same zero-based index.
+
+Each file pair shows its full origin and target paths. Select a pair to see the differences for that file or inspect either JSON source. The Markdown report lists the exact changes under each pair, with separate results for whole files added, removed, unchanged, or skipped. **Save full report** writes all target comparisons under **JSON comparisons** in the project's documentation folder.
 
 ## Export DEV and STAGING connector configs
 

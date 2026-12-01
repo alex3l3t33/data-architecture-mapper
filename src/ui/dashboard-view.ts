@@ -1,10 +1,14 @@
-import { FuzzySuggestModal, ItemView, Notice, TFolder, WorkspaceLeaf, setIcon, type App } from "obsidian";
+import { ItemView, Notice, type TFolder, WorkspaceLeaf, setIcon } from "obsidian";
 import cytoscape, { type Core, type EventObjectNode, type NodeSingular } from "cytoscape";
 import type { ArchitectureComponent, ArchitectureGraph, ComponentType, PluginSettings, ProjectConfig, SubprojectConfig, ValidationFinding } from "../model/types";
 import type { ArchitectureEngine, ProjectAnalysis } from "../services/architecture-engine";
 import { EnvironmentComparator } from "../environment/compare";
 import { LineageAnalyzer } from "../graph/lineage";
 import { MermaidGenerator } from "../output/mermaid";
+import { action, environmentTone, renderTable, type RichTableCell } from "./dashboard-elements";
+import { VaultFolderPicker } from "./folder-analysis-modal";
+import type { JsonComparisonMode } from "../services/json-diff";
+import type { FolderTechnology } from "../services/folder-comparison";
 import { ConnectExportModal } from "./connect-export-modal";
 import { MermaidModal } from "./mermaid-modal";
 import { normalizeKofiUrl } from "../utils/kofi";
@@ -33,6 +37,8 @@ export interface DashboardHost {
   refreshActiveProject(force?: boolean): Promise<ProjectAnalysis | undefined>;
   captureSnapshot(): Promise<void>;
   openSource(path: string): Promise<void>;
+  chooseAnalysisFolder(technology?: FolderTechnology): void;
+  openJsonComparison(mode?: JsonComparisonMode): void;
   saveSettings(): Promise<void>;
 }
 
@@ -537,11 +543,15 @@ export class DataArchitectureDashboardView extends ItemView {
     const count = summary.createDiv({ cls: "dam-inventory-count" });
     count.createEl("strong", { text: `${components.length} ${components.length === 1 ? "result" : "results"}` });
     const project = this.host.activeProject();
-    if (connectorView && project) {
+    const tools = connectorView || types.includes("kafka-topic") ? summary.createDiv({ cls: "dam-actions" }) : undefined;
+    if (tools) {
+      action(tools, "Analyze folder…", "folder-search").onclick = () =>
+        this.host.chooseAnalysisFolder(connectorView ? undefined : "kafka-topics");
+    }
+    if (connectorView && project && tools) {
       const subproject = project.subprojects?.find((entry) => entry.id === this.subprojectId);
       const scope = this.connectorFolder ?? (subproject ? scopedFolder(project, subproject) : project.rootFolder || "Entire vault");
       count.createSpan({ text: scope, cls: "dam-folder-path" });
-      const tools = summary.createDiv({ cls: "dam-actions" });
       action(tools, "Scan folder…", "folder-open").onclick = () => this.chooseFolder(project);
       const connectorIds = graph.components
         .filter((component) => component.type === "kafka-connector" && inConnectorFolder(component))
@@ -656,6 +666,8 @@ export class DataArchitectureDashboardView extends ItemView {
   }
 
   private renderEnvironmentComparison(container: HTMLElement, graph: ArchitectureGraph, project: ProjectConfig): void {
+    const tools = container.createDiv({ cls: "dam-actions dam-json-environment-action" });
+    action(tools, "Compare JSON…", "diff").onclick = () => this.host.openJsonComparison("environments");
     const differences = new EnvironmentComparator().compare(graph, project.validation.ignoredEnvironmentProperties ?? [], {}, project.subprojects);
     const environments = environmentNames(project, graph);
     renderTable(container, ["Component", "Property", ...environments, "Status"], differences.map((difference) => ({
@@ -825,13 +837,14 @@ export class DataArchitectureDashboardView extends ItemView {
     const selected = new Set(ids);
     const order = this.host.activeProject()?.environments.map((rule) => rule.name);
     new MermaidModal(
-      this.app, title, (direction) => generator.generateConnectorDiagrams(graph, selected, direction, order), initialEnvironment
+      this.app, title, (direction) => generator.generateConnectorDiagrams(graph, selected, direction, order)
+        .map(({ connectorCount, ...diagram }) => ({ ...diagram, count: connectorCount })), initialEnvironment
     ).open();
   }
 
   private chooseFolder(project: ProjectConfig): void {
     const root = project.subprojects?.length ? project.rootFolder : undefined;
-    new ConnectorFolderPicker(this.app, (folder) => void this.scanConnectorFolder(project, folder), root).open();
+    new VaultFolderPicker(this.app, (folder) => void this.scanConnectorFolder(project, folder), root).open();
   }
 
   private async scanConnectorFolder(project: ProjectConfig, folder: TFolder): Promise<void> {
@@ -921,57 +934,12 @@ export class DataArchitectureDashboardView extends ItemView {
   }
 }
 
-class ConnectorFolderPicker extends FuzzySuggestModal<TFolder> {
-  constructor(app: App, private readonly onPick: (folder: TFolder) => void, private readonly root?: string) {
-    super(app);
-    this.setPlaceholder(root !== undefined ? "Choose a folder within this project" : "Choose a vault folder containing Kafka Connect configs");
-  }
-
-  getItems(): TFolder[] {
-    const rootPath = this.root?.replace(/^\/+|\/+$/g, "");
-    const root = rootPath ? this.app.vault.getFolderByPath(rootPath) : this.app.vault.getRoot();
-    if (!root) return [];
-    const folders = [root];
-    for (const folder of folders) {
-      for (const child of folder.children) {
-        if (child instanceof TFolder && !isInside(child.path, this.app.vault.configDir)) folders.push(child);
-      }
-    }
-    return folders.sort((a, b) => a.path.localeCompare(b.path));
-  }
-
-  getItemText(folder: TFolder): string {
-    return folder.path === "/" ? "Entire vault" : folder.path;
-  }
-
-  onChooseItem(folder: TFolder): void { this.onPick(folder); }
-}
-
 function scopedFolder(project: ProjectConfig, subproject: SubprojectConfig): string {
   return [project.rootFolder.replace(/\/+$/, ""), subproject.folder].filter(Boolean).join("/");
 }
 
 function environmentNames(project: ProjectConfig, graph: ArchitectureGraph): string[] {
   return [...new Set([...project.environments.map((rule) => rule.name), ...graph.components.map((component) => component.environment)])];
-}
-
-function environmentTone(environment: string): string {
-  switch (environment.toLowerCase()) {
-    case "dev":
-    case "development": return "dam-tone-blue";
-    case "stage":
-    case "staging": return "dam-tone-amber";
-    case "prod":
-    case "production": return "dam-tone-teal";
-    default: return "";
-  }
-}
-
-function action(container: HTMLElement, label: string, icon: string, cls = ""): HTMLButtonElement {
-  const button = container.createEl("button", { cls: `dam-action ${cls}`, attr: { type: "button", "aria-label": label, title: label } });
-  setIcon(button.createSpan({ cls: "dam-button-icon" }), icon);
-  button.createSpan({ cls: "dam-button-label", text: label });
-  return button;
 }
 
 function metric(container: HTMLElement, label: string, value: number, icon: string, tone: string, onClick: () => void): void {
@@ -992,64 +960,6 @@ function createFilter(container: HTMLElement, label: string, current: string, va
   select.onchange = () => {
     onChange(select.value);
   };
-}
-
-interface RichTableCell {
-  text: string;
-  render(cell: HTMLTableCellElement): void;
-}
-
-function renderTable(
-  container: HTMLElement,
-  headers: string[],
-  rows: Array<{ id: string; cells: Array<string | RichTableCell>; cls?: string }>,
-  onClick?: (id: string) => void
-): void {
-  if (!rows.length) {
-    const empty = container.createDiv({ cls: "dam-table-empty" });
-    setIcon(empty.createSpan(), "search");
-    empty.createEl("p", { text: "No matching records." });
-    return;
-  }
-  const wrapper = container.createDiv({ cls: "dam-table-wrapper" });
-  const table = wrapper.createEl("table", { cls: "dam-table" });
-  const header = table.createEl("thead").createEl("tr");
-  const body = table.createEl("tbody");
-  let sorting = { column: -1, asc: true };
-  const sortText = (value: string | RichTableCell | undefined): string => typeof value === "string" ? value : value?.text ?? "";
-  const draw = (): void => {
-    body.empty();
-    const sorted = sorting.column < 0 ? rows : [...rows].sort((a, b) =>
-      sortText(a.cells[sorting.column]).localeCompare(sortText(b.cells[sorting.column]), undefined, { numeric: true }) * (sorting.asc ? 1 : -1)
-    );
-    for (const row of sorted) {
-      const tr = body.createEl("tr", { cls: row.cls ?? "" });
-      if (onClick) {
-        tr.addClass("is-clickable");
-        tr.dataset.component = row.id;
-        tr.onclick = () => onClick(row.id);
-      }
-      row.cells.forEach((value, index) => {
-        const cell = tr.createEl("td", { attr: { "data-label": headers[index] ?? "" } });
-        if (typeof value !== "string") value.render(cell);
-        else if (onClick && index === 0) cell.createEl("button", { text: value, cls: "dam-table-link" });
-        else if (headers[index] === "Environment") cell.createSpan({ text: value, cls: `dam-badge dam-environment-badge ${environmentTone(value)}` });
-        else cell.setText(value);
-      });
-    }
-  };
-  const headingCells = headers.map((value, column) => {
-    const cell = header.createEl("th", { attr: { scope: "col" } });
-    const button = action(cell, value, "chevrons-up-down", "dam-sort");
-    button.onclick = () => {
-      sorting = { column, asc: sorting.column !== column || !sorting.asc };
-      headingCells.forEach((other) => other.removeAttribute("aria-sort"));
-      cell.setAttr("aria-sort", sorting.asc ? "ascending" : "descending");
-      draw();
-    };
-    return cell;
-  });
-  draw();
 }
 
 function readable(value: string): string {
